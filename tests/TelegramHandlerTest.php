@@ -84,6 +84,18 @@ class TelegramHandlerTest extends TestCase
         $this->assertStringContainsString('Payment failed {"key":"***"} {"password":"***"}', $this->sentText($this->history[0]));
     }
 
+    public function test_multiline_secrets_are_removed_from_the_sent_text(): void
+    {
+        config(['services.payment.key' => "ke\"y\r\nli\\ne"]);
+        $this->useTelegramChannel(new Response(200));
+        config(['logging.channels.telegram.handler_with.secretConfigKeys' => ['services.payment.key']]);
+
+        Log::channel('telegram')->error('Payment failed', ['key' => "ke\"y\r\nli\\ne"]);
+
+        $this->assertCount(1, $this->history);
+        $this->assertStringContainsString('Payment failed {"key":"***"}', $this->sentText($this->history[0]));
+    }
+
     public function test_a_secret_that_starts_with_another_secret_is_fully_removed(): void
     {
         config(['services.first' => 'alpha', 'services.second' => 'alpha-beta']);

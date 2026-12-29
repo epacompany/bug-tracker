@@ -135,8 +135,11 @@ class TelegramHandler extends AbstractProcessingHandler
         $replacements = [];
 
         foreach ($secrets as $secret) {
-            // The formatter writes the context as JSON, where quotes and backslashes are escaped.
-            foreach ([$secret, $this->jsonEscape($secret), $this->jsonEscape($secret, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)] as $form) {
+            // LineFormatter writes the context as JSON and then turns the escaped line breaks back into real ones.
+            $formatted = $this->jsonEscape($secret, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $withLineBreaks = (string) preg_replace('/(?<!\\\\)\\\\[rn]/', "\n", $formatted);
+
+            foreach (array_filter([$secret, $this->jsonEscape($secret), $formatted, $withLineBreaks]) as $form) {
                 $replacements[$form] = '***';
             }
         }
