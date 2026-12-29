@@ -132,24 +132,33 @@ class TelegramHandler extends AbstractProcessingHandler
             fn (mixed $secret): bool => is_string($secret) && $secret !== '',
         );
 
-        $replacements = [];
-
-        foreach ($secrets as $secret) {
-            // LineFormatter writes the context as JSON and then turns the escaped line breaks back into real ones.
-            $formatted = $this->jsonEscape($secret, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            $withLineBreaks = (string) preg_replace('/(?<!\\\\)\\\\[rn]/', "\n", $formatted);
-
-            foreach (array_filter([$secret, $this->jsonEscape($secret), $formatted, $withLineBreaks]) as $form) {
-                $replacements[$form] = '***';
-            }
+        if ($secrets === []) {
+            return $text;
         }
 
-        // strtr() tries the longest secret first, so a secret that starts with another one is fully masked.
-        return strtr($text, $replacements);
+        // The longest secret goes first, so a secret that starts with another one is fully masked.
+        usort($secrets, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        $pattern = implode('|', array_map($this->secretPattern(...), $secrets));
+
+        return preg_replace("~{$pattern}~", '***', $text) ?? '***';
     }
 
-    private function jsonEscape(string $text, int $flags = 0): string
+    /**
+     * Matches the secret as it is and as JSON, where LineFormatter may have turned escaped line breaks into real ones.
+     */
+    private function secretPattern(string $secret): string
     {
-        return substr((string) json_encode($text, $flags | JSON_INVALID_UTF8_SUBSTITUTE), 1, -1);
+        return implode('', array_map(function (string $char): string {
+            $forms = [$char, substr((string) json_encode($char, JSON_INVALID_UTF8_SUBSTITUTE), 1, -1)];
+
+            if ($char === "\r") {
+                $forms[] = "\n";
+            }
+
+            $forms = array_map(fn (string $form): string => preg_quote($form, '~'), array_unique($forms));
+
+            return count($forms) === 1 ? $forms[0] : '(?:'.implode('|', $forms).')';
+        }, mb_str_split($secret)));
     }
 }

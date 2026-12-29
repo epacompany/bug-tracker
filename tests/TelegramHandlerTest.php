@@ -86,14 +86,29 @@ class TelegramHandlerTest extends TestCase
 
     public function test_multiline_secrets_are_removed_from_the_sent_text(): void
     {
-        config(['services.payment.key' => "ke\"y\r\nli\\ne"]);
-        $this->useTelegramChannel(new Response(200));
+        $secret = "ke\"y/\r\nli\\ne";
+        config(['services.payment.key' => $secret]);
+        $this->useTelegramChannel(new Response(200), new Response(200));
         config(['logging.channels.telegram.handler_with.secretConfigKeys' => ['services.payment.key']]);
 
-        Log::channel('telegram')->error('Payment failed', ['key' => "ke\"y\r\nli\\ne"]);
+        Log::channel('telegram')->error('Payment failed', ['key' => $secret]);
+        Log::channel('telegram')->error(json_encode(['key' => $secret]));
+
+        $this->assertCount(2, $this->history);
+        $this->assertStringContainsString('Payment failed {"key":"***"}', $this->sentText($this->history[0]));
+        $this->assertStringContainsString('ERROR: {"key":"***"}', $this->sentText($this->history[1]));
+    }
+
+    public function test_a_secret_equal_to_zero_is_removed_from_the_sent_text(): void
+    {
+        config(['app.name' => 'Shop API', 'services.payment.pin' => '0']);
+        $this->useTelegramChannel(new Response(200));
+        config(['logging.channels.telegram.handler_with.secretConfigKeys' => ['services.payment.pin']]);
+
+        Log::channel('telegram')->error('Pin 0 was rejected');
 
         $this->assertCount(1, $this->history);
-        $this->assertStringContainsString('Payment failed {"key":"***"}', $this->sentText($this->history[0]));
+        $this->assertStringContainsString('Pin *** was rejected', $this->sentText($this->history[0]));
     }
 
     public function test_a_secret_that_starts_with_another_secret_is_fully_removed(): void
