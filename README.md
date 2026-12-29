@@ -8,7 +8,7 @@ A Laravel log channel that sends application errors to a Telegram group.
 - Long texts are split on whole characters.
 - A failed delivery is written to the `daily` channel and never breaks the application.
 
-Requires PHP 8.1+ and Laravel 10, 11, 12 or 13.
+Requires PHP 8.1+ with the `curl` extension and Laravel 10, 11, 12 or 13.
 
 ## Installation
 

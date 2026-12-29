@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Log;
 use Mockery;
 use Monolog\Level;
 use Monolog\Logger;
+use RuntimeException;
 
 class TelegramHandlerTest extends TestCase
 {
@@ -69,6 +70,29 @@ class TelegramHandlerTest extends TestCase
         $text = $this->sentText($this->history[0]);
         $this->assertStringNotContainsString('app-bot-token', $text);
         $this->assertStringContainsString('/bot***/getMe', $text);
+    }
+
+    public function test_secrets_escaped_by_json_are_removed_from_the_sent_text(): void
+    {
+        config(['services.payment.password' => 'pa"ss\\wo/rdы']);
+        $this->useTelegramChannel(new Response(200));
+        config(['logging.channels.telegram.handler_with.secretConfigKeys' => ['services.payment.password']]);
+
+        Log::channel('telegram')->error('Payment failed '.json_encode(['key' => 'pa"ss\\wo/rdы']), ['password' => 'pa"ss\\wo/rdы']);
+
+        $this->assertCount(1, $this->history);
+        $this->assertStringContainsString('Payment failed {"key":"***"} {"password":"***"}', $this->sentText($this->history[0]));
+    }
+
+    public function test_a_secret_that_starts_with_another_secret_is_fully_removed(): void
+    {
+        config(['services.first' => 'alpha', 'services.second' => 'alpha-beta']);
+        $logger = new Logger('test', [new TelegramHandler('secret-token', '-100123', client: $this->client(new Response(200)), secretConfigKeys: ['services.first', 'services.second'])]);
+
+        $logger->error('Key alpha-beta was rejected');
+
+        $this->assertCount(1, $this->history);
+        $this->assertStringContainsString('Key *** was rejected', $this->sentText($this->history[0]));
     }
 
     public function test_long_messages_are_split_on_whole_characters(): void
@@ -190,6 +214,19 @@ class TelegramHandlerTest extends TestCase
         $logger = new Logger('test', [new TelegramHandler('secret-token', '-100123', client: $this->client(new Response(400, [], '{"ok":false}')))]);
 
         $logger->error('Payment failed');
+
+        $this->assertCount(1, $this->history);
+    }
+
+    public function test_the_application_keeps_working_when_the_failure_cannot_be_logged(): void
+    {
+        Log::shouldReceive('channel')->with('daily')->twice()->andThrow(new RuntimeException('The log file could not be opened'));
+
+        $failed = new Logger('test', [new TelegramHandler('secret-token', '-100123', client: $this->client(new Response(400)))]);
+        $failed->error('Payment failed');
+
+        $outOfTime = new Logger('test', [new TelegramHandler('secret-token', '-100123', timeout: 0, client: $this->client(new Response(200)))]);
+        $outOfTime->error('Payment failed');
 
         $this->assertCount(1, $this->history);
     }

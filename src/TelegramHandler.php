@@ -99,7 +99,7 @@ class TelegramHandler extends AbstractProcessingHandler
 
                     // Guzzle hands curl the timeout in whole milliseconds, and 0 there means no timeout at all.
                     if ($remaining < 0.001) {
-                        Log::channel('daily')->warning('Telegram log delivery stopped: the '.$this->timeout.'s budget is spent.');
+                        $this->warn('Telegram log delivery stopped: the '.$this->timeout.'s budget is spent.');
 
                         return;
                     }
@@ -111,8 +111,17 @@ class TelegramHandler extends AbstractProcessingHandler
                     ]);
                 }
             } catch (Throwable $e) {
-                Log::channel('daily')->warning('Telegram log delivery failed: '.$this->redact($e->getMessage()));
+                $this->warn('Telegram log delivery failed: '.$this->redact($e->getMessage()));
             }
+        }
+    }
+
+    private function warn(string $message): void
+    {
+        try {
+            Log::channel('daily')->warning($message);
+        } catch (Throwable) {
+            // There is nowhere left to report to, and the application must keep working.
         }
     }
 
@@ -123,6 +132,21 @@ class TelegramHandler extends AbstractProcessingHandler
             fn (mixed $secret): bool => is_string($secret) && $secret !== '',
         );
 
-        return str_replace($secrets, '***', $text);
+        $replacements = [];
+
+        foreach ($secrets as $secret) {
+            // The formatter writes the context as JSON, where quotes and backslashes are escaped.
+            foreach ([$secret, $this->jsonEscape($secret), $this->jsonEscape($secret, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)] as $form) {
+                $replacements[$form] = '***';
+            }
+        }
+
+        // strtr() tries the longest secret first, so a secret that starts with another one is fully masked.
+        return strtr($text, $replacements);
+    }
+
+    private function jsonEscape(string $text, int $flags = 0): string
+    {
+        return substr((string) json_encode($text, $flags | JSON_INVALID_UTF8_SUBSTITUTE), 1, -1);
     }
 }
