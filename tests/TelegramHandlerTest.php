@@ -99,6 +99,18 @@ class TelegramHandlerTest extends TestCase
         $this->assertStringContainsString('ERROR: {"key":"***"}', $this->sentText($this->history[1]));
     }
 
+    public function test_a_secret_ending_with_a_backslash_is_fully_removed(): void
+    {
+        config(['services.payment.password' => 'tail\\']);
+        $this->useTelegramChannel(new Response(200));
+        config(['logging.channels.telegram.handler_with.secretConfigKeys' => ['services.payment.password']]);
+
+        Log::channel('telegram')->error('Password tail\\ was rejected', ['password' => 'tail\\']);
+
+        $this->assertCount(1, $this->history);
+        $this->assertStringContainsString('Password *** was rejected {"password":"***"}', $this->sentText($this->history[0]));
+    }
+
     public function test_a_secret_equal_to_zero_is_removed_from_the_sent_text(): void
     {
         config(['app.name' => 'Shop API', 'services.payment.pin' => '0']);

@@ -150,7 +150,8 @@ class TelegramHandler extends AbstractProcessingHandler
     private function secretPattern(string $secret): string
     {
         return implode('', array_map(function (string $char): string {
-            $forms = [$char, substr((string) json_encode($char, JSON_INVALID_UTF8_SUBSTITUTE), 1, -1)];
+            // The escaped form goes first: a raw backslash would match only half of an escaped one.
+            $forms = [substr((string) json_encode($char, JSON_INVALID_UTF8_SUBSTITUTE), 1, -1), $char];
 
             if ($char === "\r") {
                 $forms[] = "\n";
